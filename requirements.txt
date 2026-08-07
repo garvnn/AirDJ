@@ -1,0 +1,12 @@
+opencv-python>=4.8.0
+spotipy>=2.23.0
+python-dotenv>=1.0.0
+PyYAML>=6.0.1
+numpy>=1.24.0
+pytest>=7.4.0
+
+# Pinned to 0.10.21: MediaPipe 0.10.30+ and 1.0.0 removed the legacy
+# `mp.solutions` API (Hands/drawing_utils) that this app's gesture
+# detector relies on. 0.10.21 is the last release with that API and
+# only ships wheels for Python 3.11/3.12 (not 3.13+).
+mediapipe==0.10.21

@@ -1,0 +1,35 @@
+# AirDJ Configuration - Spotify Gesture Control
+
+# Hand Gesture Control
+gestures:
+  # Volume adjustment step (0-100)
+  volume_step: 5
+  # Seek jump size in seconds (3 fingers = back, 4 fingers = forward)
+  seek_seconds: 10
+  # Minimum time between gesture actions (seconds)
+  rate_limit_seconds: 1.0
+  # Pinch distance threshold (0.0-1.0, normalized)
+  pinch_threshold: 0.05
+  # Enable/disable gesture control
+  enabled: true
+
+# UI Settings
+ui:
+  # Show overlay on video feed
+  use_overlay: true
+  # Show video window
+  show_video: true
+  # Camera index (usually 0 for built-in webcam)
+  camera_index: 0
+  # Target FPS for video processing
+  target_fps: 24
+  # Skip frames for performance (process every Nth frame)
+  frame_skip: 1
+
+# Logging
+logging:
+  # Log level: DEBUG, INFO, WARNING, ERROR
+  level: INFO
+  # Log to file
+  log_to_file: false
+  log_file: airdj.log
