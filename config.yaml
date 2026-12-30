@@ -2,10 +2,14 @@
 
 # Hand Gesture Control
 gestures:
-  # Volume adjustment step (0-100)
+  # Smallest volume change to send (0-100)
   volume_step: 5
+  # Hand travel that covers 0-100% volume, as a fraction of the frame height
+  volume_range: 0.5
   # Seek jump size in seconds (3 fingers = back, 4 fingers = forward)
   seek_seconds: 10
+  # How long a pose must be held before it triggers (seconds)
+  hold_seconds: 0.3
   # Minimum time between gesture actions (seconds)
   rate_limit_seconds: 1.0
   # Pinch distance threshold (0.0-1.0, normalized)
