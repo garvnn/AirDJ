@@ -46,7 +46,7 @@ One Finger         -> Previous Track
 Two Fingers        -> Next Track
 Three Fingers      -> Seek back 10s
 Four Fingers       -> Seek forward 10s
-Pinch              -> Volume Control
+Pinch, then move   -> Volume (raise/lower hand)
 ```
 
 ### Keyboard
@@ -59,6 +59,9 @@ q/ESC  -> Quit
 ---
 
 ## Gesture Tips
+
+- Hold each pose for about 0.3 seconds
+- To repeat a gesture, lower your hand out of view first
 
 **For Best Detection:**
 - Keep your hand 1-3 feet from the camera
@@ -73,7 +76,8 @@ Edit `config.yaml`:
 
 ```yaml
 gestures:
-  volume_step: 10 # Bigger volume steps (default: 5)
+  volume_range: 0.3 # Less hand movement for the full volume range (default: 0.5)
+  hold_seconds: 0.5 # Fewer accidental triggers (default: 0.3)
   seek_seconds: 15 # Bigger seek jumps (default: 10)
   rate_limit_seconds: 1.0 # Minimum time between gesture actions
 ```

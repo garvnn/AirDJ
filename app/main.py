@@ -12,8 +12,9 @@ from dotenv import load_dotenv
 
 from app.utils.logging import setup_logger, EventLogger
 from app.gestures.detector import HandDetector, GestureRecognizer
-from app.gestures.mapper import GestureMapper
+from app.gestures.mapper import Action, GestureMapper
 from app.spotify.client import create_spotify_client_from_env
+from app.spotify.worker import SpotifyWorker
 from app.ui.overlay import OverlayUI
 
 
@@ -38,6 +39,7 @@ class AirDJ:
         self.gesture_recognizer: Optional[GestureRecognizer] = None
         self.gesture_mapper: Optional[GestureMapper] = None
         self.spotify_client = None
+        self.spotify_worker: Optional[SpotifyWorker] = None
         self.overlay_ui: Optional[OverlayUI] = None
         self.camera = None
 
@@ -79,7 +81,9 @@ class AirDJ:
                 self.gesture_mapper = GestureMapper(
                     rate_limit=gesture_config.get("rate_limit_seconds", 1.0),
                     volume_step=gesture_config.get("volume_step", 5),
-                    seek_seconds=gesture_config.get("seek_seconds", 10)
+                    seek_seconds=gesture_config.get("seek_seconds", 10),
+                    hold_seconds=gesture_config.get("hold_seconds", 0.3),
+                    volume_range=gesture_config.get("volume_range", 0.5)
                 )
                 self.logger.info("Gesture detection enabled")
 
@@ -91,6 +95,7 @@ class AirDJ:
                     self.event_logger.system_event(f"Spotify device: {device['name']}")
                 else:
                     self.logger.warning("No active Spotify device found. Please start Spotify.")
+                self.spotify_worker = SpotifyWorker(self.spotify_client)
             else:
                 self.logger.warning("Spotify client not initialized. Gesture controls will be disabled.")
 
@@ -124,33 +129,25 @@ class AirDJ:
         gesture_info = None
         if self.hand_detector and self.gesture_recognizer:
             hand_landmarks, frame = self.hand_detector.detect(frame)
-            if hand_landmarks:
-                gesture_info = self.gesture_recognizer.get_gesture_info(
-                    hand_landmarks[0],
-                    self.hand_detector
-                )
+            gesture_info = self.gesture_recognizer.get_gesture_info(
+                hand_landmarks[0] if hand_landmarks else None,
+                self.hand_detector
+            )
 
-                # Map gesture to action
-                if self.gesture_mapper and self.spotify_client:
-                    action, params = self.gesture_mapper.map_gesture(gesture_info)
-                    if action:
-                        success = self.gesture_mapper.execute_action(
-                            action,
-                            params,
-                            self.spotify_client
-                        )
-                        if success:
-                            self.event_logger.gesture_detected(
-                                gesture_info["gesture"],
-                                action.value
-                            )
-                            if self.overlay_ui:
-                                self.overlay_ui.update_last_action(action.value)
+            # Map gesture to action. This also runs without a hand in view, so
+            # the mapper knows when a gesture may be repeated.
+            if self.gesture_mapper and self.spotify_worker:
+                action, params = self.gesture_mapper.map_gesture(
+                    gesture_info,
+                    current_volume=self.spotify_worker.volume
+                )
+                if action:
+                    self._send_action(gesture_info["gesture"], action, params)
 
         # Get Spotify info
         spotify_info = None
-        if self.spotify_client:
-            spotify_info = self.spotify_client.get_current_track_info()
+        if self.spotify_worker:
+            spotify_info = self.spotify_worker.track_info
 
         # Draw overlay
         if self.overlay_ui:
@@ -161,6 +158,22 @@ class AirDJ:
             )
 
         return frame
+
+    def _send_action(self, gesture: str, action: Action, params: dict) -> None:
+        """Queue an action for Spotify, and show it once it succeeds."""
+        volume = params.get("volume")
+        label = action.value if volume is None else f"volume {volume}%"
+
+        def on_success():
+            self.event_logger.gesture_detected(gesture, label)
+            if self.overlay_ui:
+                self.overlay_ui.update_last_action(label)
+
+        self.spotify_worker.submit(
+            lambda client: self.gesture_mapper.execute_action(action, params, client),
+            on_success,
+            volume=volume
+        )
 
     def run(self) -> None:
         """Run the main application loop."""
@@ -179,12 +192,18 @@ class AirDJ:
         frame_skip = ui_config.get("frame_skip", 1)
 
         try:
+            if self.spotify_worker:
+                self.spotify_worker.start()
+
             while self.running:
                 ret, frame = self.camera.read()
 
                 if not ret:
                     self.logger.error("Failed to read frame")
                     break
+
+                # Mirror the video so it moves the way you do
+                frame = cv2.flip(frame, 1)
 
                 # Frame rate calculation
                 self.frame_count += 1
@@ -238,6 +257,9 @@ class AirDJ:
         """Clean up resources."""
         self.event_logger.system_event("Shutting down")
 
+        if self.spotify_worker:
+            self.spotify_worker.stop()
+
         if self.camera:
             self.camera.release()
 
@@ -262,7 +284,9 @@ def main():
     print("  Two Fingers        -> Next")
     print("  Three Fingers      -> Seek back 10s")
     print("  Four Fingers       -> Seek forward 10s")
-    print("  Pinch              -> Volume Control")
+    print("  Pinch + move       -> Volume (raise/lower hand)")
+    print()
+    print("Hold a pose briefly to trigger it.")
     print()
     print("Starting up...")
     print()

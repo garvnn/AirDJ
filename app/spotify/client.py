@@ -326,11 +326,22 @@ class SpotifyClient:
         Returns:
             Dict with track info or None
         """
-        playback = self.get_current_playback()
-        
+        return self.parse_track_info(self.get_current_playback())
+
+    @staticmethod
+    def parse_track_info(playback: Optional[Dict[str, Any]]) -> Optional[Dict[str, str]]:
+        """
+        Extract track information from a playback state.
+
+        Args:
+            playback: Playback info from get_current_playback()
+
+        Returns:
+            Dict with track info or None
+        """
         if not playback or not playback.get('item'):
             return None
-        
+
         track = playback['item']
         return {
             "name": track['name'],

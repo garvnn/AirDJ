@@ -35,6 +35,7 @@ class HandDetector:
             min_tracking_confidence=min_tracking_confidence
         )
         self.mp_draw = mp.solutions.drawing_utils
+        self.aspect_ratio = 4 / 3  # Frame width / height, updated by detect()
         logger.info("Hand detector initialized")
     
     def detect(self, frame: np.ndarray) -> Tuple[Optional[List], np.ndarray]:
@@ -47,6 +48,9 @@ class HandDetector:
         Returns:
             Tuple of (hand_landmarks, annotated_frame)
         """
+        height, width = frame.shape[:2]
+        self.aspect_ratio = width / height
+
         # Convert BGR to RGB
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = self.hands.process(frame_rgb)
@@ -63,6 +67,10 @@ class HandDetector:
         
         return results.multi_hand_landmarks, annotated_frame
     
+    def _distance(self, a, b) -> float:
+        """On-screen distance between two landmarks, in units of frame height."""
+        return float(np.hypot((a.x - b.x) * self.aspect_ratio, a.y - b.y))
+
     def count_fingers(self, hand_landmarks) -> int:
         """
         Count extended fingers.
@@ -85,8 +93,12 @@ class HandDetector:
         
         fingers_up = 0
         
-        # Thumb (special case - check horizontal distance)
-        if landmarks[finger_tips[0]].x < landmarks[finger_pips[0]].x:
+        # Thumb (special case): an extended thumb points away from the pinky
+        # knuckle and a folded one points toward it. Unlike comparing x
+        # positions, this holds for either hand and for mirrored video.
+        pinky_knuckle = landmarks[17]
+        if (self._distance(landmarks[finger_tips[0]], pinky_knuckle)
+                > self._distance(landmarks[finger_pips[0]], pinky_knuckle)):
             fingers_up += 1
         
         # Other fingers (check vertical distance)
@@ -124,6 +136,24 @@ class HandDetector:
         
         return distance
     
+    def is_index_curled(self, hand_landmarks) -> bool:
+        """
+        Check whether the index finger is folded into the palm.
+
+        In a fist the thumb rests close to the index fingertip, which looks
+        like a pinch by distance alone. In a real pinch the fingertip stays
+        further from the wrist than its knuckle.
+
+        Args:
+            hand_landmarks: MediaPipe hand landmarks
+
+        Returns:
+            True if the index fingertip is closer to the wrist than its knuckle
+        """
+        landmarks = hand_landmarks.landmark
+        wrist, knuckle, tip = landmarks[0], landmarks[5], landmarks[8]
+        return self._distance(tip, wrist) < self._distance(knuckle, wrist)
+
     def get_hand_center(self, hand_landmarks) -> Tuple[float, float]:
         """
         Get center point of hand.
@@ -154,7 +184,11 @@ class HandDetector:
 
 class GestureRecognizer:
     """Recognizes high-level gestures from hand data."""
-    
+
+    # Once pinching, the fingers may drift this much further apart before the
+    # pinch counts as released, so it doesn't flicker while the hand moves.
+    PINCH_RELEASE_FACTOR = 1.5
+
     def __init__(self, pinch_threshold: float = 0.05):
         """
         Initialize gesture recognizer.
@@ -168,7 +202,8 @@ class GestureRecognizer:
     def recognize(
         self,
         finger_count: int,
-        pinch_distance: float
+        pinch_distance: float,
+        index_curled: bool = False
     ) -> Optional[str]:
         """
         Recognize gesture from hand data.
@@ -176,12 +211,17 @@ class GestureRecognizer:
         Args:
             finger_count: Number of extended fingers
             pinch_distance: Distance between thumb and index finger
+            index_curled: Whether the index finger is folded into the palm
             
         Returns:
             Gesture name or None
         """
+        pinch_limit = self.pinch_threshold
+        if self.last_gesture == "pinch":
+            pinch_limit *= self.PINCH_RELEASE_FACTOR
+
         # Check for pinch gesture first
-        if pinch_distance < self.pinch_threshold:
+        if pinch_distance < pinch_limit and not index_curled:
             gesture = "pinch"
         # Check finger count
         elif finger_count == 0:
@@ -218,6 +258,7 @@ class GestureRecognizer:
             Dictionary with gesture information
         """
         if not hand_landmarks:
+            self.last_gesture = None
             return {
                 "detected": False,
                 "finger_count": 0,
@@ -228,7 +269,8 @@ class GestureRecognizer:
         
         finger_count = detector.count_fingers(hand_landmarks)
         pinch_distance = detector.get_pinch_distance(hand_landmarks)
-        gesture = self.recognize(finger_count, pinch_distance)
+        index_curled = detector.is_index_curled(hand_landmarks)
+        gesture = self.recognize(finger_count, pinch_distance, index_curled)
         center = detector.get_hand_center(hand_landmarks)
         
         return {

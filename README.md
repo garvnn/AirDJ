@@ -15,7 +15,9 @@ Control Spotify playback with intuitive hand gestures:
 - **2 fingers** -> Next track
 - **3 fingers** -> Seek back 10s
 - **4 fingers** -> Seek forward 10s
-- **Pinch** -> Volume control (open = up, close = down)
+- **Pinch and hold, then raise or lower your hand** -> Volume up or down
+
+Either hand works. Hold a pose for about 0.3 seconds to trigger it. To repeat a gesture, lower your hand out of view and show it again. After you let go of a pinch, the first pose your hand relaxes into is ignored.
 
 ### Overlay UI
 - **Top-right**: Current gesture and finger count
@@ -113,8 +115,10 @@ python -m app.main
 
 ```yaml
 gestures:
-  volume_step: 5 # Volume change amount (0-100)
+  volume_step: 5 # Smallest volume change to send (0-100)
+  volume_range: 0.5 # Hand travel for 0-100% volume (fraction of frame height)
   seek_seconds: 10 # Seek jump size (3 fingers = back, 4 fingers = forward)
+  hold_seconds: 0.3 # How long to hold a pose before it triggers
   rate_limit_seconds: 1.0 # Minimum time between actions
   pinch_threshold: 0.05 # Sensitivity for pinch detection
   enabled: true
@@ -148,6 +152,7 @@ logging:
 - **Lighting**: Ensure good lighting on your hands
 - **Distance**: Keep hand 1-3 feet from camera
 - **Background**: Use a contrasting background
+- **Hold time**: Hold the pose still for about 0.3 seconds (`hold_seconds`)
 - **Rate limiting**: Wait 1 second between gestures
 
 ### `ModuleNotFoundError: No module named 'mediapipe'` or `AttributeError: module 'mediapipe' has no attribute 'solutions'`
@@ -191,7 +196,8 @@ app/
 │   ├── detector.py      # MediaPipe hand detection
 │   └── mapper.py        # Gesture -> action mapping
 ├── spotify/
-│   └── client.py        # Spotify Web API wrapper
+│   ├── client.py        # Spotify Web API wrapper
+│   └── worker.py        # Background thread for Spotify requests
 ├── ui/
 │   └── overlay.py       # OpenCV overlay rendering
 └── utils/

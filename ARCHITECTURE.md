@@ -31,7 +31,8 @@ main.py
 │   ├── detector.py (MediaPipe Hands)
 │   └── mapper.py (Actions, Rate Limiting)
 ├── spotify/
-│   └── client.py (OAuth, Playback Control, Seek)
+│   ├── client.py (OAuth, Playback Control, Seek)
+│   └── worker.py (Background Thread for Requests and Polling)
 ├── ui/
 │   └── overlay.py (Status Display)
 └── utils/
@@ -52,14 +53,17 @@ Process Frame (24 FPS)
       +--> Hand Detect --> Finger Count / Pinch Distance / Gesture Type
       |
       v
-Gesture Mapper
+Gesture Mapper ----> SpotifyWorker queue (returns immediately)
       |
       v
-Spotify Control
-      |
-      v
-Update UI Overlay
+Update UI Overlay <---- latest track info from SpotifyWorker
 ```
+
+### Spotify Thread
+
+`SpotifyWorker` owns all Spotify requests once the main loop starts. It sends
+queued commands in order and polls playback state every 1.5 seconds in between.
+A slow or rate-limited request delays the next command, but never the video.
 
 ## Gesture Detection Pipeline
 
@@ -75,7 +79,8 @@ MediaPipe Hands Detection
 Finger Counting Logic
     |
     +-> Compare tip/pip positions
-    +-> Special case for thumb
+    +-> Thumb: is the tip further from the pinky knuckle than its joint?
+        (works for either hand)
     |
     v
 Gesture Recognition
@@ -86,17 +91,25 @@ Gesture Recognition
     v
 Gesture Mapper
     |
+    +-> Check pose was held long enough
+    +-> Pinch: enter volume mode, hand height sets the volume
+    +-> Check state (avoid repeats until the hand leaves)
     +-> Check rate limit
-    +-> Check state (avoid repeats)
     +-> Map gesture to action
     |
     v
-Execute Action
+Execute Action (on the Spotify thread)
     |
     +-> Spotify API call (play/pause/next/previous/seek/volume)
 ```
 
 ## Timing & State Management
+
+### Hold Time
+
+`GestureMapper` uses a `DebounceTimer` to wait until a pose has been held for
+`hold_seconds`. A second one tracks how long the hand (or a pinch, in volume
+mode) has been missing, so a few dropped frames don't count as letting go.
 
 ### Rate Limiting
 
@@ -144,7 +157,7 @@ YAML Parser
     v
 Component Initialization
     |
-    +-> GestureMapper(rate_limit, volume_step, seek_seconds)
+    +-> GestureMapper(rate_limit, volume_step, seek_seconds, hold_seconds, volume_range)
     +-> OverlayUI(enabled, font_scale)
 ```
 
@@ -174,10 +187,10 @@ while running:
     gesture = recognize_gesture(hands)
     action = map_gesture(gesture)
     if action:
-        execute_spotify_action(action)
+        spotify_worker.submit(action)  # Doesn't wait
 
     # Update UI
-    frame = overlay.draw(frame, gesture_info, spotify_info)
+    frame = overlay.draw(frame, gesture_info, spotify_worker.track_info)
 
     # Display
     cv2.imshow("AirDJ", frame)
@@ -218,7 +231,7 @@ elif action == Action.CUSTOM:
 - Lightweight overlay rendering
 
 ### Network Usage
-- Spotify API: ~1-5 requests/minute
+- Spotify API: ~40 requests/minute for playback state, plus one or two per action
 - No video streaming
 - OAuth token caching
 

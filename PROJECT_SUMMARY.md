@@ -25,8 +25,9 @@ AirDJ is a desktop app that controls Spotify playback with hand gestures, detect
 - 2 fingers -> Next track
 - 3 fingers -> Seek back 10s
 - 4 fingers -> Seek forward 10s
-- Pinch gesture -> Volume control
-- State machine to avoid repeat actions
+- Pinch, then raise or lower the hand -> Volume control
+- Poses must be held briefly, so in-between poses are ignored
+- State machine to avoid repeat actions until the hand leaves the frame
 - Configurable rate limiting
 
 ### UI/UX
@@ -48,7 +49,8 @@ airdj/
 │   │   ├── detector.py      # MediaPipe hand detection
 │   │   └── mapper.py        # Gesture -> action mapping
 │   ├── spotify/
-│   │   └── client.py        # Spotify Web API client
+│   │   ├── client.py        # Spotify Web API client
+│   │   └── worker.py        # Background thread for Spotify requests
 │   ├── ui/
 │   │   └── overlay.py       # OpenCV overlay
 │   └── utils/
@@ -56,7 +58,10 @@ airdj/
 │       └── logging.py       # Structured logging
 ├── tests/
 │   ├── test_timer.py
-│   └── test_gesture_mapper.py
+│   ├── test_gesture_detector.py
+│   ├── test_gesture_mapper.py
+│   ├── test_spotify_worker.py
+│   └── test_main.py
 ├── test_spotify_only.py     # Manual Spotify-only smoke test (no webcam needed)
 ├── config.yaml              # Configuration
 ├── .env.example             # Spotify credentials template
@@ -73,10 +78,12 @@ airdj/
 
 **Test Coverage:**
 - Timer utilities (DebounceTimer, RateLimiter, SilenceWindow)
-- Gesture mapping logic, including seek gestures
+- Finger counting and pose recognition, on made-up landmarks for both hands
+- Gesture mapping logic, including hold time, repeats, seek and volume
+- Background Spotify worker and the frame loop, with a fake Spotify client
 
 **Not covered by automated tests** (require a live webcam, Spotify account, or mocking that hasn't been built yet):
-- Hand detection (`HandDetector`/`GestureRecognizer`)
+- Hand detection on real video
 - Spotify client (`SpotifyClient`) — verify manually with `python test_spotify_only.py`
 - Overlay rendering
 
@@ -91,7 +98,7 @@ pytest tests/test_timer.py -v # Specific file
 ## Technical Highlights
 
 ### Architecture
-- **Single-loop design:** All processing in one main loop (~24 FPS)
+- **Two threads:** Video and gestures run in the main loop (~24 FPS); Spotify requests run in the background, so the video never waits on them
 - **Modular components:** Clean separation of concerns
 - **Type hints:** Throughout codebase for better IDE support
 - **Structured logging:** EventLogger for key events
@@ -114,7 +121,7 @@ pytest tests/test_timer.py -v # Specific file
 - Swipe-based seek (motion instead of static hand poses)
 - Device switching by gesture
 - System tray / minimized mode
-- Automated tests for `SpotifyClient` and `HandDetector`
+- Automated tests for `SpotifyClient`
 - CI (no GitHub Actions workflow exists yet)
 
 ---

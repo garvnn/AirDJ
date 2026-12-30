@@ -234,7 +234,7 @@ class OverlayUI:
             "  2 fingers = Next",
             "  3 fingers = Seek back 10s",
             "  4 fingers = Seek forward 10s",
-            "  Pinch     = Volume",
+            "  Pinch, then raise/lower = Volume",
             "",
             "Press 'i' to hide this",
             "Press 'q' or ESC to quit"
